@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>mcp-hardening-lab // sEEcGunter</title>
-<meta name="description" content="Two MCP server bugs published in November 2026, rebuilt as a local lab: a vulnerable server, a fixed twin, and tests that prove both.">
+<meta name="description" content="Three MCP server bug classes published in November 2026, rebuilt as a local lab: a vulnerable server, a fixed twin, and tests that prove both.">
 <meta name="theme-color" content="#0a0e14">
 <link rel="icon" href="../assets/favicon.png">
 <link rel="stylesheet" href="../style.css">
@@ -16,23 +16,26 @@
 <a class="back" href="../index.html#projects">← back to projects</a>
 
 <div class="win"><div class="win-bar"><i></i><i></i><i></i><span>~/projects/mcp-hardening-lab</span></div><h1>MCP hardening</h1></div>
-<p class="lead">Two MCP server bugs published in November 2026, rebuilt as a local lab. Each one ships a deliberately vulnerable server, a fixed twin, and tests that show the bug on one and the block on the other. No model, no AWS, no network.</p>
+<p class="lead">Three MCP server bug classes published in November 2026, rebuilt as a local lab. Each one ships a deliberately vulnerable server, a fixed twin, and tests that show the bug on one and the block on the other. No model, no AWS, no network, no real DNS.</p>
 <p><img src="https://github.com/sEEcGunter/mcp-hardening-lab/actions/workflows/test.yml/badge.svg" alt="CI status" height="20"></p>
-<ul class="tags"><li>Lab</li><li>Git config → exec</li><li>Policy bypass via normalization</li></ul>
+<ul class="tags"><li>Lab</li><li>Git config → exec</li><li>Policy bypass via normalization</li><li>DNS rebinding</li></ul>
 <p class="cta"><a class="btn ghost" href="https://github.com/sEEcGunter/mcp-hardening-lab" target="_blank" rel="noopener">View on GitHub ↗</a></p>
 <div class="kpis reveal">
-  <div class="kpi"><b>45</b><span>tests passing</span></div>
-  <div class="kpi"><b>2</b><span>advisories reproduced</span></div>
+  <div class="kpi"><b>56</b><span>tests passing</span></div>
+  <div class="kpi"><b>3</b><span>labs, each vulnerable + fixed</span></div>
   <div class="kpi"><b>3</b><span>Git exec sinks closed</span></div>
   <div class="kpi"><b>5 / 5</b><span>policy bypasses blocked</span></div>
+  <div class="kpi"><b>421/403</b><span>forged Host / Origin rejected on every route</span></div>
 </div>
 
 <section class="reveal box"><h2><span class="g">01.</span> why it matters</h2>
-<p>AI agents now call tools through MCP servers: read a repo, call a cloud API. Operators trust two things: that a "read-only" tool only reads, and that a deny list actually denies. Both advisories broke one of those assumptions. The lab shows how, and what a fix that holds looks like.</p>
+<p>AI agents now call tools through MCP servers: read a repo, call a cloud API, drive a local service. Operators trust three things: that a "read-only" tool only reads, that a deny list actually denies, and that a server on <code>127.0.0.1</code> is only reachable locally. Each lab breaks one of those assumptions. The lab shows how, and what a fix that holds looks like.</p>
 <div class="tbl"><table><thead><tr><th></th><th>advisory</th><th>affected</th><th>fixed in</th></tr></thead><tbody>
 <tr><td>Lab 01</td><td><a href="https://github.com/modelcontextprotocol/servers/security/advisories/GHSA-6hqx-gqrx-c5r2" target="_blank" rel="noopener">GHSA-6hqx-gqrx-c5r2 ↗</a></td><td><code>mcp-server-git</code> before 2026.11.11</td><td>2026.11.11</td></tr>
 <tr><td>Lab 02</td><td><a href="https://github.com/awslabs/mcp/security/advisories/GHSA-4wq9-grf3-qg2p" target="_blank" rel="noopener">GHSA-4wq9-grf3-qg2p ↗</a></td><td><code>awslabs.aws-api-mcp-server</code> ≥0.2.13, &lt;1.5.1</td><td>1.5.1</td></tr>
-</tbody></table></div></section>
+<tr><td>Lab 03</td><td><a href="https://github.com/advisories/GHSA-9x8x-crjq-g64h" target="_blank" rel="noopener">GHSA-9x8x-crjq-g64h ↗</a></td><td><code>jupyter-mcp-server</code> ≤1.0.2</td><td>1.0.3</td></tr>
+</tbody></table></div>
+<p class="note">Same missing Host/Origin check, on the <code>/mcp</code> route itself: GHSA-833v-v58w-294h (<code>@doist/todoist-mcp</code> ≤10.3.2) and GHSA-mx6p-3fg7-v6pj (<code>obsidian-sync-mcp</code> ≤0.5.6).</p></section>
 
 <section class="reveal box"><h2><span class="g">02.</span> lab 01: when <code>git status</code> runs code</h2>
 <p><b>The bug.</b> The Git tool runs inside whatever repository the client points it at. That repository's own <code>.git/config</code> can name a program, and Git runs it on ordinary commands:</p>
@@ -79,7 +82,19 @@ def canonical_token(operation):
 </tbody></table></div>
 <p class="note">The last two rows are controls: the vulnerable build does read the policy, and the fix does not block legitimate calls.</p></section>
 
-<section class="reveal box"><h2><span class="g">04.</span> demo</h2>
+<section class="reveal box"><h2><span class="g">04.</span> lab 03: DNS rebinding on a side route</h2>
+<p><b>The bug.</b> DNS rebinding keeps an attacker's hostname in the <code>Host</code> header while the connection lands on <code>127.0.0.1</code>, so a browser page can reach a loopback server. The Python SDK can validate Host and Origin on streamable HTTP, but that check runs inside the <code>/mcp</code> handler only. A custom route on the same app, here <code>PUT /api/connect</code>, never goes through it: <code>/mcp</code> already answers 421 while the side route accepts the forged Host and swaps the backend.</p>
+<p><b>The fix.</b> One <code>HostOriginMiddleware</code> on the whole app calls the SDK's validator before every route, including routes added later. Host outside <code>127.0.0.1</code>, <code>localhost</code>, <code>[::1]</code> → 421. Browser Origin outside the matching list → 403. A missing Origin (non-browser client) is allowed, as in the SDK. The connect handler only accepts a <code>memory://</code> backend.</p>
+<div class="tbl"><table><thead><tr><th>request</th><th>vulnerable</th><th>fixed</th></tr></thead><tbody>
+<tr><td>PUT /api/connect, local Host and Origin</td><td>200</td><td>200</td></tr>
+<tr><td>PUT /api/connect, Host: attacker.example</td><td class="r">200, backend swapped</td><td class="ok">421</td></tr>
+<tr><td>PUT /api/connect, Origin: http://attacker.example</td><td>—</td><td class="ok">403</td></tr>
+<tr><td>POST /mcp, Host: attacker.example</td><td>421</td><td>421</td></tr>
+<tr><td>POST /mcp, local Host and Origin</td><td>200</td><td>200</td></tr>
+</tbody></table></div>
+<p class="note">The <code>/mcp</code> rows are controls: the SDK check works where it applies; the gap is everything beside it.</p></section>
+
+<section class="reveal box"><h2><span class="g">05.</span> demo</h2>
 <p><code>make demo</code> runs each lab vulnerable, then fixed. Real output, captured with Git 2.43.0 (marker ids replaced by <code>&lt;id&gt;</code>):</p>
 <div class="win"><div class="win-bar"><i></i><i></i><i></i><span>make demo &amp;&amp; make test</span></div>
 <pre class="term flat">$ make demo
@@ -108,13 +123,23 @@ vulnerable   ec2:TerminateInstances               decision=deny    executed=Fals
 fixed        ec2:TerminateInstances               decision=deny    executed=False
 vulnerable   ec2:DescribeInstances                decision=allow   executed=True
 fixed        ec2:DescribeInstances                decision=allow   executed=True
+=== Lab 03: DNS rebinding on a custom MCP route ===
+payload: PUT /api/connect sets an in-memory marker and does not open a socket
+vulnerable   PUT /api/connect     local Host and Origin              status=200 marker=local-ok
+vulnerable   PUT /api/connect     Host=attacker.example              status=<span class="r">200</span> marker=<span class="r">rebound</span>
+fixed        PUT /api/connect     local Host and Origin              status=200 marker=local-ok
+fixed        PUT /api/connect     Host=attacker.example              status=<span class="ok">421</span> marker=<span class="ok">local-ok</span>
+fixed        PUT /api/connect     Origin=http://attacker.example     status=<span class="ok">403</span> marker=<span class="ok">local-ok</span>
+vulnerable   POST /mcp            Host=attacker.example              status=421 marker=rebound
+fixed        POST /mcp            Host=attacker.example              status=421 marker=local-ok
+vulnerable   POST /mcp            local Host and Origin              status=200 marker=rebound
+fixed        POST /mcp            local Host and Origin              status=200 marker=local-ok
 
 $ make test
-.............................................                            [100%]
-<span class="ok">45 passed</span> in 0.46s</pre></div>
-<p class="note">The demo deletes the marker and the temp repo after printing. CI runs pytest and the Docker build on every push.</p></section>
+<span class="ok">56 passed</span></pre></div>
+<p class="note">The demo deletes the marker and the temp repo after printing. <code>make test</code>: 56 passed on the same tree. CI runs pytest and the Docker build on every push.</p></section>
 
-<section class="reveal box"><h2><span class="g">05.</span> operator checklist</h2>
+<section class="reveal box"><h2><span class="g">06.</span> operator checklist</h2>
 <p class="note">Excerpt from <code>CHECKLIST.md</code>.</p>
 <ul class="check">
 <li>Override command-bearing Git config on every call, and confirm the override applied before running.</li>
@@ -123,21 +148,24 @@ $ make test
 <li>Confine the server to an allowlisted root, and still treat nested checkouts, archives and copied folders as untrusted.</li>
 <li>Normalize policy and request with the same function, and test with names like SAML, MFA, DB, SSH.</li>
 <li>Fail closed: unknown names denied, unresolvable policy entries stop startup, no policy data means no calls.</li>
+<li>Check Host and Origin with one middleware on every route, not only <code>/mcp</code>. Binding to <code>127.0.0.1</code> is not a substitute.</li>
+<li>Host/Origin checks are not authentication: add a credential on any state-changing route a browser can reach.</li>
 </ul></section>
 
-<section class="reveal box"><h2><span class="g">06.</span> limits</h2>
+<section class="reveal box"><h2><span class="g">07.</span> limits</h2>
 <div class="limits"><ul class="list">
 <li>Simplified re-implementations that show the bug class and the fix, not drop-in copies of the upstream servers.</li>
 <li>Lab 01 does not jail <code>repo_path</code> to a root; that is an operator control listed in the checklist.</li>
 <li>Lab 01 reads config one entry per line, so a driver value containing a newline is out of scope (upstream uses a NUL-delimited listing).</li>
 <li>Lab 02's fail-closed default is stricter than the patched upstream, which still allows a call when no list matches.</li>
+<li>Lab 03 does not replay real DNS: forged Host and Origin headers are set on an in-process client, and no port is bound by the demo. It does not add the bearer credential upstream 1.0.3 put on its management routes.</li>
 </ul></div></section>
 
-<section class="reveal box"><h2><span class="g">07.</span> safe by design</h2>
+<section class="reveal box"><h2><span class="g">08.</span> safe by design</h2>
 <div class="kpis mini"><div class="kpi"><b>local</b><span>only</span></div><div class="kpi"><b>no</b><span>network</span></div><div class="kpi"><b>no</b><span>real cloud</span></div></div>
-<p>The payload writes one marker file under <code>/tmp</code> and nothing else: no shell, no network, no credentials. The cloud is a dictionary in memory. Run it only on a machine you control, against repos you created for the lab.</p></section>
+<p>The payload writes one marker file under <code>/tmp</code> and nothing else: no shell, no network, no credentials. Lab 03 only flips an in-memory marker and rejects any backend that is not <code>memory://</code>. The cloud is a dictionary in memory. Run it only on a machine you control, against repos you created for the lab.</p></section>
 
-<section class="reveal box"><h2><span class="g">08.</span> stack</h2>
+<section class="reveal box"><h2><span class="g">09.</span> stack</h2>
 <ul class="tags"><li>Python 3.10+</li><li>FastMCP (mcp 1.x)</li><li>pytest</li><li>Docker</li><li>GitHub Actions</li><li>Git ≥ 2.31</li></ul>
 <p><a class="link" href="https://github.com/sEEcGunter/mcp-hardening-lab" target="_blank" rel="noopener">$ git clone → view repo ↗</a></p></section>
 </main>

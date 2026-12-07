@@ -44,7 +44,7 @@ h1{font-size:clamp(2.4rem,8vw,4.5rem);line-height:1.1;color:var(--g);text-shadow
 .body h3{color:var(--tx);font-size:1.05rem}
 .body p{color:var(--mu);font-size:.95rem}
 .tags{list-style:none;display:flex;flex-wrap:wrap;gap:.4rem}
-.tags li{font-family:var(--mono);font-size:.75rem;padding:.2rem .55rem;border:1px solid rgba(34,211,238,.4);color:var(--c);border-radius:999px}
+.tags li{font-family:var(--mono);font-size:.75rem;padding:.2rem .55rem;border:1px solid rgba(34,211,238,.4);color:var(--c);border-radius:999px;white-space:nowrap}
 .link{font-family:var(--mono);color:var(--g);text-decoration:none;margin-top:auto}
 .skills{display:grid;gap:1.5rem;grid-template-columns:1fr}
 .skills h3{font-size:.95rem;color:var(--g);margin-bottom:.6rem}

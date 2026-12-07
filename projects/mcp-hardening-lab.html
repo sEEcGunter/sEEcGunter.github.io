@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>mcp-hardening-lab // sEEcGunter</title>
-<meta name="description" content="Three MCP server bug classes published in November 2026, rebuilt as a local lab: a vulnerable server, a fixed twin, and tests that prove both.">
+<meta name="description" content="Four MCP server bug classes published in November 2026, rebuilt as a local lab: a vulnerable server, a fixed twin, and tests that prove both.">
 <meta name="theme-color" content="#0a0e14">
 <link rel="icon" href="../assets/favicon.png">
 <link rel="stylesheet" href="../style.css">
@@ -16,26 +16,27 @@
 <a class="back" href="../index.html#projects">← back to projects</a>
 
 <div class="win"><div class="win-bar"><i></i><i></i><i></i><span>~/projects/mcp-hardening-lab</span></div><h1>MCP hardening</h1></div>
-<p class="lead">Three MCP server bug classes published in November 2026, rebuilt as a local lab. Each one ships a deliberately vulnerable server, a fixed twin, and tests that show the bug on one and the block on the other. No model, no AWS, no network, no real DNS.</p>
+<p class="lead">Four MCP server bug classes published in November 2026, rebuilt as a local lab. Each one ships a deliberately vulnerable server, a fixed twin, and tests that show the bug on one and the block on the other. No model, no AWS, no network, no real DNS.</p>
 <p><img src="https://github.com/sEEcGunter/mcp-hardening-lab/actions/workflows/test.yml/badge.svg" alt="CI status" height="20"></p>
-<ul class="tags"><li>Lab</li><li>Git config → exec</li><li>Policy bypass via normalization</li><li>DNS rebinding</li></ul>
+<ul class="tags"><li>Lab</li><li>Git config → exec</li><li>Policy bypass via normalization</li><li>DNS rebinding &amp; Host spoofing</li></ul>
 <p class="cta"><a class="btn ghost" href="https://github.com/sEEcGunter/mcp-hardening-lab" target="_blank" rel="noopener">View on GitHub ↗</a></p>
 <div class="kpis reveal">
-  <div class="kpi"><b>56</b><span>tests passing</span></div>
-  <div class="kpi"><b>3</b><span>labs, each vulnerable + fixed</span></div>
+  <div class="kpi"><b>72</b><span>tests passing</span></div>
+  <div class="kpi"><b>4</b><span>labs, each vulnerable + fixed</span></div>
   <div class="kpi"><b>3</b><span>Git exec sinks closed</span></div>
-  <div class="kpi"><b>5 / 5</b><span>policy bypasses blocked</span></div>
+  <div class="kpi"><b>5/5</b><span>policy bypasses blocked</span></div>
   <div class="kpi"><b>421/403</b><span>forged Host / Origin rejected on every route</span></div>
 </div>
 
 <section class="reveal box"><h2><span class="g">01.</span> why it matters</h2>
-<p>AI agents now call tools through MCP servers: read a repo, call a cloud API, drive a local service. Operators trust three things: that a "read-only" tool only reads, that a deny list actually denies, and that a server on <code>127.0.0.1</code> is only reachable locally. Each lab breaks one of those assumptions. The lab shows how, and what a fix that holds looks like.</p>
+<p>AI agents now call tools through MCP servers: read a repo, call a cloud API, drive a local service. Operators trust four things: that a "read-only" tool only reads, that a deny list actually denies, that a server on <code>127.0.0.1</code> is only reachable locally, and that a Host of <code>localhost</code> means the caller is local. Each lab breaks one of those assumptions. The lab shows how, and what a fix that holds looks like.</p>
 <div class="tbl"><table><thead><tr><th></th><th>advisory</th><th>affected</th><th>fixed in</th></tr></thead><tbody>
 <tr><td>Lab 01</td><td><a href="https://github.com/modelcontextprotocol/servers/security/advisories/GHSA-6hqx-gqrx-c5r2" target="_blank" rel="noopener">GHSA-6hqx-gqrx-c5r2 ↗</a></td><td><code>mcp-server-git</code> before 2026.11.11</td><td>2026.11.11</td></tr>
 <tr><td>Lab 02</td><td><a href="https://github.com/awslabs/mcp/security/advisories/GHSA-4wq9-grf3-qg2p" target="_blank" rel="noopener">GHSA-4wq9-grf3-qg2p ↗</a></td><td><code>awslabs.aws-api-mcp-server</code> ≥0.2.13, &lt;1.5.1</td><td>1.5.1</td></tr>
 <tr><td>Lab 03</td><td><a href="https://github.com/advisories/GHSA-9x8x-crjq-g64h" target="_blank" rel="noopener">GHSA-9x8x-crjq-g64h ↗</a></td><td><code>jupyter-mcp-server</code> ≤1.0.2</td><td>1.0.3</td></tr>
+<tr><td>Lab 04</td><td><a href="https://github.com/advisories/GHSA-f8rf-rcrx-h6r9" target="_blank" rel="noopener">GHSA-f8rf-rcrx-h6r9 ↗</a></td><td><code>jupyter-mcp-server</code> before 2.1.3</td><td>2.1.3</td></tr>
 </tbody></table></div>
-<p class="note">Same missing Host/Origin check, on the <code>/mcp</code> route itself: GHSA-833v-v58w-294h (<code>@doist/todoist-mcp</code> ≤10.3.2) and GHSA-mx6p-3fg7-v6pj (<code>obsidian-sync-mcp</code> ≤0.5.6).</p></section>
+<p class="note">Same missing Host/Origin check, on the <code>/mcp</code> route itself: GHSA-833v-v58w-294h (<code>@doist/todoist-mcp</code> ≤10.3.2) and GHSA-mx6p-3fg7-v6pj (<code>obsidian-sync-mcp</code> ≤0.5.6). Lab 04 is an incomplete fix of lab 03: the 1.0.3 Host check still trusted a client-supplied Host header.</p></section>
 
 <section class="reveal box"><h2><span class="g">02.</span> lab 01: when <code>git status</code> runs code</h2>
 <p><b>The bug.</b> The Git tool runs inside whatever repository the client points it at. That repository's own <code>.git/config</code> can name a program, and Git runs it on ordinary commands:</p>
@@ -94,7 +95,21 @@ def canonical_token(operation):
 </tbody></table></div>
 <p class="note">The <code>/mcp</code> rows are controls: the SDK check works where it applies; the gap is everything beside it.</p></section>
 
-<section class="reveal box"><h2><span class="g">05.</span> demo</h2>
+<section class="reveal box"><h2><span class="g">05.</span> lab 04: Host header vs TCP peer</h2>
+<p><b>The bug.</b> Lab 03's fix is incomplete. The 1.0.3 management-route check allows the call when <code>request.url.hostname</code> is <code>localhost</code>, <code>127.0.0.1</code>, or <code>::1</code>. Starlette takes that hostname from the Host header, so a non-loopback peer that sends <code>Host: localhost</code> still reaches the route. No DNS change is required. That is GHSA-f8rf-rcrx-h6r9 (<code>jupyter-mcp-server</code> before 2.1.3, fixed in 2.1.3). The lab's vulnerable route is <code>GET /api/connect</code> and returns an in-memory marker; it does not read a token, which is the unauthenticated mode the advisory treats as the critical case.</p>
+<p><b>The fix.</b> The fixed route reads the TCP peer in <code>scope["client"]</code> and allows only <code>127.0.0.1</code> and <code>::1</code>. It then requires a bearer token, compared in constant time. A non-loopback peer is 421 even when Host is <code>localhost</code> and the token is correct. A loopback peer with a missing token is 401, and so is a wrong token. The fixed route does not read Host, so a loopback peer with the right token and <code>Host: attacker.example</code> is accepted. That is stricter than upstream on this route: 2.1.3 still checks Host and then the peer, and leaves <code>/api/healthz</code> unauthenticated.</p>
+<div class="tbl"><table><thead><tr><th>peer</th><th>Host</th><th>token</th><th>vulnerable</th><th>fixed</th></tr></thead><tbody>
+<tr><td>203.0.113.5</td><td>localhost</td><td>missing</td><td class="r">200, marker</td><td>—</td></tr>
+<tr><td>203.0.113.5</td><td>attacker.example</td><td>missing</td><td>421</td><td>—</td></tr>
+<tr><td>203.0.113.5</td><td>localhost</td><td>ok</td><td>—</td><td class="ok">421</td></tr>
+<tr><td>127.0.0.1</td><td>localhost</td><td>missing</td><td>—</td><td class="ok">401</td></tr>
+<tr><td>127.0.0.1</td><td>localhost</td><td>wrong</td><td>—</td><td class="ok">401</td></tr>
+<tr><td>127.0.0.1</td><td>localhost</td><td>ok</td><td>—</td><td>200, marker</td></tr>
+<tr><td>127.0.0.1</td><td>attacker.example</td><td>ok</td><td>—</td><td>200, marker</td></tr>
+</tbody></table></div>
+<p class="note">The <code>attacker.example</code> row on the vulnerable build shows the Host check is running; it just trusts the wrong value. The last row is a control: the fixed route decides from the peer and the token, not from Host.</p></section>
+
+<section class="reveal box"><h2><span class="g">06.</span> demo</h2>
 <p><code>make demo</code> runs each lab vulnerable, then fixed. Real output, captured with Git 2.43.0 (marker ids replaced by <code>&lt;id&gt;</code>):</p>
 <div class="win"><div class="win-bar"><i></i><i></i><i></i><span>make demo &amp;&amp; make test</span></div>
 <pre class="term flat">$ make demo
@@ -134,12 +149,21 @@ vulnerable   POST /mcp            Host=attacker.example              status=421 
 fixed        POST /mcp            Host=attacker.example              status=421 marker=local-ok
 vulnerable   POST /mcp            local Host and Origin              status=200 marker=rebound
 fixed        POST /mcp            local Host and Origin              status=200 marker=local-ok
+=== Lab 04: Host header versus the TCP peer ===
+payload: GET /api/connect returns an in-memory marker and does not open a socket
+vulnerable   GET /api/connect peer=203.0.113.5 Host=localhost token=missing          status=<span class="r">200</span> marker=<span class="r">local-marker</span>
+vulnerable   GET /api/connect peer=203.0.113.5 Host=attacker.example token=missing   status=421 marker=-
+fixed        GET /api/connect peer=203.0.113.5 Host=localhost token=ok               status=<span class="ok">421</span> marker=-
+fixed        GET /api/connect peer=127.0.0.1 Host=localhost token=missing            status=<span class="ok">401</span> marker=-
+fixed        GET /api/connect peer=127.0.0.1 Host=localhost token=wrong              status=<span class="ok">401</span> marker=-
+fixed        GET /api/connect peer=127.0.0.1 Host=localhost token=ok                 status=200 marker=local-marker
+fixed        GET /api/connect peer=127.0.0.1 Host=attacker.example token=ok          status=200 marker=local-marker
 
 $ make test
-<span class="ok">56 passed</span></pre></div>
-<p class="note">The demo deletes the marker and the temp repo after printing. <code>make test</code>: 56 passed on the same tree. CI runs pytest and the Docker build on every push.</p></section>
+<span class="ok">72 passed</span></pre></div>
+<p class="note">The demo deletes the marker and the temp repo after printing. <code>make test</code>: 72 passed on the same tree. CI runs pytest and the Docker build on every push.</p></section>
 
-<section class="reveal box"><h2><span class="g">06.</span> operator checklist</h2>
+<section class="reveal box"><h2><span class="g">07.</span> operator checklist</h2>
 <p class="note">Excerpt from <code>CHECKLIST.md</code>.</p>
 <ul class="check">
 <li>Override command-bearing Git config on every call, and confirm the override applied before running.</li>
@@ -150,22 +174,25 @@ $ make test
 <li>Fail closed: unknown names denied, unresolvable policy entries stop startup, no policy data means no calls.</li>
 <li>Check Host and Origin with one middleware on every route, not only <code>/mcp</code>. Binding to <code>127.0.0.1</code> is not a substitute.</li>
 <li>Host/Origin checks are not authentication: add a credential on any state-changing route a browser can reach.</li>
+<li>Trust the TCP peer in <code>scope["client"]</code>, not the Host header. <code>request.url.hostname</code> follows Host when the client sends one.</li>
+<li>Require a shared secret even on loopback, compared in constant time. A Host allowlist replaces neither the peer check nor the token.</li>
 </ul></section>
 
-<section class="reveal box"><h2><span class="g">07.</span> limits</h2>
+<section class="reveal box"><h2><span class="g">08.</span> limits</h2>
 <div class="limits"><ul class="list">
 <li>Simplified re-implementations that show the bug class and the fix, not drop-in copies of the upstream servers.</li>
 <li>Lab 01 does not jail <code>repo_path</code> to a root; that is an operator control listed in the checklist.</li>
 <li>Lab 01 reads config one entry per line, so a driver value containing a newline is out of scope (upstream uses a NUL-delimited listing).</li>
 <li>Lab 02's fail-closed default is stricter than the patched upstream, which still allows a call when no list matches.</li>
-<li>Lab 03 does not replay real DNS: forged Host and Origin headers are set on an in-process client, and no port is bound by the demo. It does not add the bearer credential upstream 1.0.3 put on its management routes.</li>
+<li>Lab 03 does not replay real DNS: forged Host and Origin headers are set on an in-process client, and no port is bound by the demo. Lab 03 itself does not add the bearer credential upstream 1.0.3 put on its management routes; lab 04 does require a bearer on its fixed route.</li>
+<li>Lab 04 does not bind a socket: the peer address and the Host header are set on an in-process client. The route returns a fixed marker and accepts no backend URL. The peer allowlist is the literal pair <code>127.0.0.1</code> and <code>::1</code>, not the whole <code>127.0.0.0/8</code>. Upstream 2.1.3 still checks Host and then the peer, and <code>/api/healthz</code> stays unauthenticated; this fixed route ignores Host and always requires the peer and the token.</li>
 </ul></div></section>
 
-<section class="reveal box"><h2><span class="g">08.</span> safe by design</h2>
+<section class="reveal box"><h2><span class="g">09.</span> safe by design</h2>
 <div class="kpis mini"><div class="kpi"><b>local</b><span>only</span></div><div class="kpi"><b>no</b><span>network</span></div><div class="kpi"><b>no</b><span>real cloud</span></div></div>
-<p>The payload writes one marker file under <code>/tmp</code> and nothing else: no shell, no network, no credentials. Lab 03 only flips an in-memory marker and rejects any backend that is not <code>memory://</code>. The cloud is a dictionary in memory. Run it only on a machine you control, against repos you created for the lab.</p></section>
+<p>The payload writes one marker file under <code>/tmp</code> and nothing else: no shell, no network, no credentials. Lab 03 only flips an in-memory marker and rejects any backend that is not <code>memory://</code>. Lab 04 returns one in-memory marker and does not contact a host named in a header. The cloud is a dictionary in memory. Run it only on a machine you control, against repos you created for the lab.</p></section>
 
-<section class="reveal box"><h2><span class="g">09.</span> stack</h2>
+<section class="reveal box"><h2><span class="g">10.</span> stack</h2>
 <ul class="tags"><li>Python 3.10+</li><li>FastMCP (mcp 1.x)</li><li>pytest</li><li>Docker</li><li>GitHub Actions</li><li>Git ≥ 2.31</li></ul>
 <p><a class="link" href="https://github.com/sEEcGunter/mcp-hardening-lab" target="_blank" rel="noopener">$ git clone → view repo ↗</a></p></section>
 </main>

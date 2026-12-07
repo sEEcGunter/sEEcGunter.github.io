@@ -63,3 +63,4 @@ pre.term.flat{border:0;border-radius:0;margin:0}
 .limits{border-left:3px solid #ffb547;background:#0b1118;border-radius:6px;padding:.6rem 1rem}
 .kpis.mini .kpi b{font-size:1.2rem}
 @media(max-width:600px){.pj section.box{padding:1rem}.cta .btn{display:block;text-align:center}}
+.nw{white-space:nowrap}

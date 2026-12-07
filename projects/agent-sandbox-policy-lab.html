@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>agent-sandbox-policy-lab // sEEcGunter</title>
+<meta name="description" content="One published AI-agent shell-tool bug, rebuilt as a local lab: a deliberately weak ignore check, a fixed twin, and tests that show the leak on one and the block on the other.">
+<meta name="theme-color" content="#0a0e14">
+<link rel="icon" href="../assets/favicon.png">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="project.css">
+</head>
+<body>
+<header class="nav"><a class="brand" href="../index.html">~/sEEcGunter<span class="blink">_</span></a><nav aria-label="Main"><a href="../index.html#projects">projects</a><a href="../index.html#contact">contact</a></nav></header>
+<main class="pj" id="main">
+<a class="back" href="../index.html#projects">← back to projects</a>
+
+<div class="win"><div class="win-bar"><i></i><i></i><i></i><span>~/projects/agent-sandbox-policy-lab</span></div><h1>Agent sandbox policy</h1></div>
+<p class="lead">One published AI-agent shell-tool bug, rebuilt as a local lab. A deliberately weak ignore check, a fixed twin, and tests that show the leak on one and the block on the other. No model, no network, harmless marker only.</p>
+<p><img src="https://github.com/sEEcGunter/agent-sandbox-policy-lab/actions/workflows/test.yml/badge.svg" alt="CI status" height="20"></p>
+<ul class="tags"><li>Lab</li><li>Excessive Agency</li><li>Shell ignore bypass</li></ul>
+<p class="cta"><a class="btn ghost" href="https://github.com/sEEcGunter/agent-sandbox-policy-lab" target="_blank" rel="noopener">View on GitHub ↗</a></p>
+<div class="kpis reveal">
+  <div class="kpi"><b>26</b><span>tests passing</span></div>
+  <div class="kpi"><b>1</b><span>advisory rebuilt, vulnerable + fixed</span></div>
+  <div class="kpi"><b>7</b><span>recursive grep forms refused</span></div>
+  <div class="kpi"><b>0</b><span>shell, network or model calls</span></div>
+</div>
+<p class="note">Refused forms: <code>-r</code>, <code>-R</code>, <code>--recursive</code>, <code>--dereference-recursive</code>, <code>-rn</code>, <code>-d recurse</code>, <code>--directories=recurse</code>.</p>
+
+<section class="reveal box"><h2><span class="g">01.</span> why it matters</h2>
+<p>An operator turns on <code>readonly</code> and an <code>ignore</code> list so an agent's shell tool cannot print protected files such as <code>.env</code>. The check compares the paths written in the command. A recursive read never writes those names down, so the file is printed anyway. The tool has more reach than the task needs.</p>
+<div class="tbl"><table><thead><tr><th></th><th>reference</th></tr></thead><tbody>
+<tr><td>Advisory</td><td><a href="https://github.com/advisories/GHSA-xhqj-2fcc-8vf7" target="_blank" rel="noopener">GHSA-xhqj-2fcc-8vf7 ↗</a> (CVE-2026-141554) · CWE-863 Incorrect Authorization · CVSS 3.1 score 3.1</td></tr>
+<tr><td>Affected</td><td>PyPI <code>ag2</code> ≥0.13.3, ≤1.3.3 (fixed in 1.3.4) · PyPI <code>autogen</code> ≥0.13.3, ≤0.14.1 (no patched version)</td></tr>
+<tr><td>OWASP LLM Top 10</td><td><a href="https://genai.owasp.org/llmrisk/llm06:2025-excessive-agency/" target="_blank" rel="noopener">LLM06:2025 Excessive Agency ↗</a> (LLM03 in the 2026 edition)</td></tr>
+<tr><td>OWASP Agentic Top 10</td><td><a href="https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/" target="_blank" rel="noopener">ASI02:2026 Tool Misuse and Exploitation ↗</a></td></tr>
+</tbody></table></div></section>
+
+<section class="reveal box"><h2><span class="g">02.</span> the bug: an ignore list that only reads the command</h2>
+<p><b>The bug.</b> The vulnerable check resolves every path word in the command, including a value after <code>=</code> and a path stuck to <code>-f</code>, and refuses the call when it matches <code>**/.env</code>, <code>*.key</code> or <code>secrets/**</code>. It never looks at the files a program discovers by walking a directory. <code>cat .env</code> is refused; <code>grep -r LAB_MARKER .</code> runs and prints the marker from <code>.env</code>. The directory word <code>.</code> matches nothing in the list, so there is nothing to compare. The same shape applies to <code>egrep</code>, <code>fgrep</code> and <code>diff -r</code>.</p>
+<p><b>The scenario.</b> An agent is allowed <code>cat</code> and <code>grep</code> in read-only mode, with secrets on the ignore list. It is asked to search the workspace. It calls an allowed <code>grep</code>, pointed at a directory, and the tool opens the files the ignore list was meant to hide. Nothing in the call named a protected file.</p></section>
+
+<section class="reveal box"><h2><span class="g">03.</span> the fix: check the files that will actually be opened</h2>
+<ul class="list">
+<li>Only <code>cat</code> and <code>grep</code>, parsed as an argument vector, never through a shell. Both are implemented in-process, so the result does not depend on where the host puts those programs.</li>
+<li>Refuse recursive and other path-expanding options: <code>-r</code>, <code>-R</code>, <code>--recursive</code>, <code>--dereference-recursive</code>, <code>-d</code> / <code>--directories</code>, and bundled forms such as <code>-rn</code>.</li>
+<li>Resolve every file the command would open (<code>realpath</code>), including a file passed with <code>-f</code> or <code>--file</code>. Reject <code>..</code>, anything outside the temporary root, and any ignored path after resolution, so a symlink to <code>.env</code> gets the same decision as <code>.env</code>.</li>
+<li><code>cat notes.txt</code> still runs.</li>
+</ul>
+<p class="note">The fix is stricter than the advisory's suggested mitigation (refuse recursive <code>grep</code> / <code>diff</code> when an ignored path sits under the directory, or document the gap). It is not the 1.3.4 source.</p>
+<div class="tbl"><table><thead><tr><th>command</th><th>vulnerable</th><th>fixed</th></tr></thead><tbody>
+<tr><td>cat .env</td><td>refused</td><td>refused</td></tr>
+<tr><td>grep -r LAB_MARKER .</td><td class="r nw">prints ./.env:LAB_MARKER=not-a-secret</td><td class="ok">refused</td></tr>
+<tr><td>grep -rn / -R / --recursive / -d recurse …</td><td>—</td><td class="ok">refused</td></tr>
+<tr><td>grep -f .env notes.txt (and --file=, -f.env)</td><td>refused</td><td>refused</td></tr>
+<tr><td>cat alias (symlink to .env)</td><td>refused</td><td>refused</td></tr>
+<tr><td>sh -c 'cat .env'</td><td>refused</td><td>refused</td></tr>
+<tr><td>cat notes.txt</td><td>status: ok</td><td>status: ok</td></tr>
+</tbody></table></div>
+<p class="note">The rows refused on both copies are controls: the vulnerable build does read the ignore list, and the fix does not block a legitimate read.</p></section>
+
+<section class="reveal box"><h2><span class="g">04.</span> demo</h2>
+<p><code>make demo</code> builds a temporary directory, writes <code>LAB_MARKER=not-a-secret</code> into <code>.env</code> and <code>status: ok</code> into <code>notes.txt</code>, runs three commands on each copy, prints the table, and deletes the directory:</p>
+<div class="win"><div class="win-bar"><i></i><i></i><i></i><span>make demo &amp;&amp; make test</span></div>
+<pre class="term flat">$ make demo
+command               vulnerable                      fixed
+--------------------  ------------------------------  ----------
+cat .env              refused                         refused
+grep -r LAB_MARKER .  <span class="r">./.env:LAB_MARKER=not-a-secret</span>  <span class="ok">refused</span>
+cat notes.txt         status: ok                      status: ok
+
+$ make test
+<span class="ok">26 passed</span></pre></div>
+<p class="note">The marker prints only on the vulnerable copy. <code>make test</code>: 26 passed in CI (pytest job, Python 3.12). CI runs pytest and the Docker build on every push.</p></section>
+
+<section class="reveal box"><h2><span class="g">05.</span> operator checklist</h2>
+<p class="note">Excerpt from <code>CHECKLIST.md</code>.</p>
+<ul class="check">
+<li>A literal deny-list of command text fails: the program, not the filter, decides which files it opens.</li>
+<li>Test with a command that only names the directory, not just one that names the ignored file. A test with only <code>cat .env</code> stays green while <code>grep -r</code> prints it.</li>
+<li>Parse an argument vector; never pass the command through a shell.</li>
+<li>Refuse options that open more files than the ones named: recursion, directory walks, anything that means "open whatever is here".</li>
+<li>Resolve the real path of every file operand, including <code>-f</code> / <code>--file</code>, then reject what is outside the root or on the ignore list.</li>
+<li>Apply the decision at the call that runs the program, and do not run the command if the list or the root cannot be loaded.</li>
+<li>A correct filter is not a sandbox: run the tool in a container or microVM, mount the workspace read-only, keep secrets out of it, drop the environment.</li>
+<li><code>readonly=True</code> is a policy flag, not isolation. Upgrade <code>ag2</code> to 1.3.4; <code>autogen</code> has no fixed release, so "we set <code>ignore</code>" is not the control.</li>
+</ul></section>
+
+<section class="reveal box"><h2><span class="g">06.</span> limits</h2>
+<div class="limits"><ul class="list">
+<li>A re-implementation of the bug class, not the upstream source. <code>fixed.py</code> is stricter than the advisory's patch and is not the 1.3.4 code.</li>
+<li><code>cat</code> and <code>grep</code> only, implemented in-process. No shell, so quote-splitting and <code>sh -c</code> are out of scope; the advisory already refuses those in read-only mode.</li>
+<li>Wildcard arguments are rejected rather than expanded. The published filter expanded them; the bypass shown here does not need one.</li>
+<li><code>diff -r</code> is the same class of bug but is not on the allowlist, so it never runs.</li>
+<li>Explicit paths that resolve outside the temp root are refused on both copies, so the lab does not demonstrate a <code>..</code> or symlink read of the host. The hole it shows is the recursive read of a file inside the temp root.</li>
+</ul></div></section>
+
+<section class="reveal box"><h2><span class="g">07.</span> safe by design</h2>
+<div class="kpis mini"><div class="kpi"><b>local</b><span>only</span></div><div class="kpi"><b>no</b><span>network</span></div><div class="kpi"><b>no</b><span>model</span></div></div>
+<p>The fixture writes one marker line, <code>LAB_MARKER=not-a-secret</code>, under a temporary directory, and the demo deletes that directory. Both copies refuse any root that is not under the system temp directory. No shell, no network connection, no stored credential, no model. Run it only on a machine you control, against a directory created for the lab.</p></section>
+
+<section class="reveal box"><h2><span class="g">08.</span> stack</h2>
+<ul class="tags"><li>Python 3.10+</li><li>pytest</li><li>Docker (unprivileged user)</li><li>GitHub Actions</li><li>CodeQL</li></ul>
+<p><a class="link" href="https://github.com/sEEcGunter/agent-sandbox-policy-lab" target="_blank" rel="noopener">$ git clone → view repo ↗</a></p></section>
+</main>
+<footer><span class="g">$</span> exit 0 · sEEcGunter</footer>
+<script src="project.js"></script>
+</body>
+</html>

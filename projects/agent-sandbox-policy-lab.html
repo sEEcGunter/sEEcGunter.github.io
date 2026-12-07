@@ -26,7 +26,6 @@
   <div class="kpi"><b>7</b><span>recursive grep forms refused</span></div>
   <div class="kpi"><b>0</b><span>shell, network or model calls</span></div>
 </div>
-<p class="note">Refused forms: <code>-r</code>, <code>-R</code>, <code>--recursive</code>, <code>--dereference-recursive</code>, <code>-rn</code>, <code>-d recurse</code>, <code>--directories=recurse</code>.</p>
 
 <section class="reveal box"><h2><span class="g">01.</span> why it matters</h2>
 <p>An operator turns on <code>readonly</code> and an <code>ignore</code> list so an agent's shell tool cannot print protected files such as <code>.env</code>. The check compares the paths written in the command. A recursive read never writes those names down, so the file is printed anyway. The tool has more reach than the task needs.</p>
